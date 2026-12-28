@@ -146,11 +146,6 @@ FFResult FFGLTouchEngineFX::InitGL(const FFGLViewportStruct* vp)
 FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 {
 	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
-#ifdef __APPLE__
-	if (renderCleanupPending) {
-		ReleaseRenderResources();
-	}
-#endif
 	DrainEngineEvents();
 
 	if (instance == nullptr || !isTouchEngineLoaded || !isTouchEngineReady || isTouchFrameBusy)
@@ -176,7 +171,7 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 		// toxes. Redraw the cached IOSurface-backed frame and report success so the
 		// host keeps the previous image. Falls through to FF_FAIL only when we have
 		// no cached frame yet (e.g. during the very first load).
-		if (OutputTextureGL != 0) {
+		if (outputFrameValid && OutputTextureGL != 0) {
 			ffglex::ScopedShaderBinding shaderBinding(rectShader.GetGLID());
 			ffglex::ScopedSamplerActivation activateSampler(0);
 			glBindTexture(GL_TEXTURE_RECTANGLE, OutputTextureGL);
@@ -261,7 +256,7 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 				int texWidth = (int)srcTexture.width;
 				int texHeight = (int)srcTexture.height;
 
-				if (OutputMetalTexture == nil || texWidth != OutputWidth || texHeight != OutputHeight) {
+				if (OutputMetalTexture == nil || OutputTextureGL == 0 || texWidth != OutputWidth || texHeight != OutputHeight) {
 					OutputWidth = texWidth;
 					OutputHeight = texHeight;
 
@@ -276,7 +271,7 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 				}
 
 				if (OutputMetalTexture != nil) {
-					CopyMetalTexture(srcTexture, OutputMetalTexture);
+					outputFrameValid = CopyMetalTexture(srcTexture, OutputMetalTexture);
 				}
 
 				result = TEInstanceAddTextureTransfer(instance, TETextureToSend, nullptr, 0);
@@ -284,7 +279,7 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 		}
 
 		// Always draw the last valid frame
-		if (OutputTextureGL != 0) {
+		if (outputFrameValid && OutputTextureGL != 0) {
 			ffglex::ScopedShaderBinding shaderBinding(rectShader.GetGLID());
 			ffglex::ScopedSamplerActivation activateSampler(0);
 			glBindTexture(GL_TEXTURE_RECTANGLE, OutputTextureGL);
@@ -326,7 +321,8 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 #endif
 
 #ifdef __APPLE__
-			// Clean up old resources
+			// A failed resize must retry even when the new dimensions already match.
+			InputInteropInitialized = false;
 			if (InputIOSurface != nullptr) { CFRelease(InputIOSurface); InputIOSurface = nullptr; }
 			InputMetalTexture = nil;
 			if (InputIOSurfaceGL != 0) { glDeleteTextures(1, &InputIOSurfaceGL); InputIOSurfaceGL = 0; }
@@ -334,11 +330,13 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 
 			InputMetalTexture = CreateIOSurfaceBackedMetalTexture(InputWidth, InputHeight, &InputIOSurface);
 			if (InputMetalTexture == nil || InputIOSurface == nullptr) {
+				isTouchFrameBusy = false;
 				return FailAndLog("Failed to create IOSurface-backed Metal texture for input");
 			}
 
 			InputIOSurfaceGL = CreateOpenGLTextureFromIOSurface(InputIOSurface, InputWidth, InputHeight);
 			if (InputIOSurfaceGL == 0) {
+				isTouchFrameBusy = false;
 				return FailAndLog("Failed to create GL texture from input IOSurface");
 			}
 
@@ -421,10 +419,17 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 }
 
 
-#ifdef __APPLE__
-void FFGLTouchEngineFX::ReleaseRenderResources()
+FFResult FFGLTouchEngineFX::DeInitGL()
 {
-	renderCleanupPending = false;
+	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
+
+#ifdef _WIN32
+	InputGL.Release();
+	OutputGL.Release();
+#endif
+
+#ifdef __APPLE__
+	InputInteropInitialized = false;
 	if (OutputTextureGL != 0) {
 		glDeleteTextures(1, &OutputTextureGL);
 		OutputTextureGL = 0;
@@ -447,20 +452,6 @@ void FFGLTouchEngineFX::ReleaseRenderResources()
 		glDeleteFramebuffers(1, &InputRenderFBO);
 		InputRenderFBO = 0;
 	}
-}
-#endif
-
-FFResult FFGLTouchEngineFX::DeInitGL()
-{
-	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
-
-#ifdef _WIN32
-	InputGL.Release();
-	OutputGL.Release();
-#endif
-
-#ifdef __APPLE__
-	ReleaseRenderResources();
 #endif
 
 	// Back to the pool, which unloads the tox; InitGL takes one again.
@@ -606,13 +597,6 @@ void FFGLTouchEngineFX::ClearTouchInstance() {
 		InputGL.Release();
 		InputInteropInitialized = false;
 		OutputGL.DropImports();
-#endif
-#ifdef __APPLE__
-		MetalContext.reset();
-		InputInteropInitialized = false;
-		OutputInteropInitialized = false;
-		// Arena may send parameter events on a thread without a GL context.
-		renderCleanupPending = true;
 #endif
 		ReleaseEngine();
 	}

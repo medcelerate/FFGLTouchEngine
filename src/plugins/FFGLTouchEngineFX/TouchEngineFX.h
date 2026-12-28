@@ -20,8 +20,6 @@ public:
 
 private:
 #ifdef __APPLE__
-	void ReleaseRenderResources();
-	bool renderCleanupPending = false;
 	GLuint OutputTextureGL = 0;
 	id<MTLTexture> OutputMetalTexture = nil;
 	IOSurfaceRef OutputIOSurface = nullptr;

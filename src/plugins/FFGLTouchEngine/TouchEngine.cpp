@@ -193,7 +193,7 @@ FFResult FFGLTouchEngine::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 				int texHeight = (int)srcTexture.height;
 
 				// Recreate our IOSurface-backed texture if size changed
-				if (OutputMetalTexture == nil || texWidth != OutputWidth || texHeight != OutputHeight) {
+				if (OutputMetalTexture == nil || OutputTextureGL == 0 || texWidth != OutputWidth || texHeight != OutputHeight) {
 					OutputWidth = texWidth;
 					OutputHeight = texHeight;
 
@@ -208,7 +208,7 @@ FFResult FFGLTouchEngine::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 				}
 
 				if (OutputMetalTexture != nil) {
-					CopyMetalTexture(srcTexture, OutputMetalTexture);
+					outputFrameValid = CopyMetalTexture(srcTexture, OutputMetalTexture);
 				}
 
 				result = TEInstanceAddTextureTransfer(instance, TETextureToSend, nullptr, 0);
@@ -216,7 +216,7 @@ FFResult FFGLTouchEngine::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 		}
 
 		// Always draw the last valid frame
-		if (OutputTextureGL != 0) {
+		if (outputFrameValid && OutputTextureGL != 0) {
 			ffglex::ScopedShaderBinding shaderBinding(rectShader.GetGLID());
 			ffglex::ScopedSamplerActivation activateSampler(0);
 			glBindTexture(GL_TEXTURE_RECTANGLE, OutputTextureGL);
@@ -387,18 +387,6 @@ void FFGLTouchEngine::ClearTouchInstance() {
 #ifdef _WIN32
 		// Before the unload: the imports hold TouchEngine textures.
 		OutputGL.DropImports();
-#endif
-#ifdef __APPLE__
-		MetalContext.reset();
-		if (OutputTextureGL != 0) {
-			glDeleteTextures(1, &OutputTextureGL);
-			OutputTextureGL = 0;
-		}
-		OutputMetalTexture = nil;
-		if (OutputIOSurface != nullptr) {
-			CFRelease(OutputIOSurface);
-			OutputIOSurface = nullptr;
-		}
 #endif
 		ReleaseEngine();
 	}

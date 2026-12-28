@@ -331,6 +331,10 @@ bool FFGLTouchEnginePluginBase::AcquireEngine()
 void FFGLTouchEnginePluginBase::ReleaseEngine()
 {
 	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
+#ifdef __APPLE__
+	// Keep the allocation for reuse, but never draw the previous engine's frame.
+	outputFrameValid = false;
+#endif
 	Engine.Release();
 	instance = nullptr;
 	isTouchEngineLoaded = false;
@@ -1303,10 +1307,11 @@ id<MTLTexture> FFGLTouchEnginePluginBase::CreateIOSurfaceBackedMetalTexture(int 
 	return texture;
 }
 
-void FFGLTouchEnginePluginBase::CopyMetalTexture(id<MTLTexture> src, id<MTLTexture> dst)
+bool FFGLTouchEnginePluginBase::CopyMetalTexture(id<MTLTexture> src, id<MTLTexture> dst)
 {
 	id<MTLCommandBuffer> cmdBuf = [MetalCommandQueue commandBuffer];
 	id<MTLBlitCommandEncoder> blit = [cmdBuf blitCommandEncoder];
+	if (blit == nil) return false;
 	[blit copyFromTexture:src
 		sourceSlice:0
 		sourceLevel:0
@@ -1319,5 +1324,6 @@ void FFGLTouchEnginePluginBase::CopyMetalTexture(id<MTLTexture> src, id<MTLTextu
 	[blit endEncoding];
 	[cmdBuf commit];
 	[cmdBuf waitUntilCompleted];
+	return cmdBuf.status == MTLCommandBufferStatusCompleted;
 }
 #endif

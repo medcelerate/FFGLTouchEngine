@@ -140,6 +140,11 @@ FFResult FFGLTouchEngine::InitGL(const FFGLViewportStruct* vp)
 FFResult FFGLTouchEngine::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 {
 	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
+#ifdef __APPLE__
+	if (renderCleanupPending) {
+		ReleaseRenderResources();
+	}
+#endif
 	DrainEngineEvents();
 
 	if (instance == nullptr || !isTouchEngineLoaded || !isTouchEngineReady || isTouchFrameBusy)
@@ -250,6 +255,22 @@ FFResult FFGLTouchEngine::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 }
 
 
+#ifdef __APPLE__
+void FFGLTouchEngine::ReleaseRenderResources()
+{
+	renderCleanupPending = false;
+	if (OutputTextureGL != 0) {
+		glDeleteTextures(1, &OutputTextureGL);
+		OutputTextureGL = 0;
+	}
+	OutputMetalTexture = nil;
+	if (OutputIOSurface != nullptr) {
+		CFRelease(OutputIOSurface);
+		OutputIOSurface = nullptr;
+	}
+}
+#endif
+
 FFResult FFGLTouchEngine::DeInitGL()
 {
 	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
@@ -263,15 +284,7 @@ FFResult FFGLTouchEngine::DeInitGL()
 	ReleaseEngine();
 
 #ifdef __APPLE__
-	if (OutputTextureGL != 0) {
-		glDeleteTextures(1, &OutputTextureGL);
-		OutputTextureGL = 0;
-	}
-	OutputMetalTexture = nil;
-	if (OutputIOSurface != nullptr) {
-		CFRelease(OutputIOSurface);
-		OutputIOSurface = nullptr;
-	}
+	ReleaseRenderResources();
 #endif
 
 	// Deinitialize the quad
@@ -390,15 +403,8 @@ void FFGLTouchEngine::ClearTouchInstance() {
 #endif
 #ifdef __APPLE__
 		MetalContext.reset();
-		if (OutputTextureGL != 0) {
-			glDeleteTextures(1, &OutputTextureGL);
-			OutputTextureGL = 0;
-		}
-		OutputMetalTexture = nil;
-		if (OutputIOSurface != nullptr) {
-			CFRelease(OutputIOSurface);
-			OutputIOSurface = nullptr;
-		}
+		// Arena may send parameter events on a thread without a GL context.
+		renderCleanupPending = true;
 #endif
 		ReleaseEngine();
 	}

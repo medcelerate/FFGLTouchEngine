@@ -66,7 +66,7 @@ jobs:
     - name: Generate Zip
       run: |
         cd build-mac/Release
-        zip -r "../../FFGLTouchEngine-macOS-${{ github.ref_name }}.zip" \
+        zip -yr "../../FFGLTouchEngine-macOS-${{ github.ref_name }}.zip" \
           FFGLTouchEngine.bundle \
           FFGLTouchEngineFX.bundle
 

@@ -67,7 +67,7 @@ if (APPLE)
     add_custom_command(TARGET FFGLTouchEngine POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
             "$<TARGET_BUNDLE_DIR:FFGLTouchEngine>/Contents/Frameworks"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        COMMAND /usr/bin/ditto
             "${TOUCHENGINE_FRAMEWORK_PATH}"
             "$<TARGET_BUNDLE_DIR:FFGLTouchEngine>/Contents/Frameworks/TouchEngine.framework"
         COMMAND bash "${SIGN_SCRIPT}" "$<TARGET_BUNDLE_DIR:FFGLTouchEngine>"
@@ -76,7 +76,7 @@ if (APPLE)
             "${CMAKE_BINARY_DIR}/Release"
         COMMAND ${CMAKE_COMMAND} -E rm -rf
             "${CMAKE_BINARY_DIR}/Release/FFGLTouchEngine.bundle"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        COMMAND /usr/bin/ditto
             "$<TARGET_BUNDLE_DIR:FFGLTouchEngine>"
             "${CMAKE_BINARY_DIR}/Release/FFGLTouchEngine.bundle"
     )

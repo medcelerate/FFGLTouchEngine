@@ -146,6 +146,11 @@ FFResult FFGLTouchEngineFX::InitGL(const FFGLViewportStruct* vp)
 FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 {
 	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
+#ifdef __APPLE__
+	if (renderCleanupPending) {
+		ReleaseRenderResources();
+	}
+#endif
 	DrainEngineEvents();
 
 	if (instance == nullptr || !isTouchEngineLoaded || !isTouchEngineReady || isTouchFrameBusy)
@@ -416,16 +421,10 @@ FFResult FFGLTouchEngineFX::ProcessOpenGL(ProcessOpenGLStruct* pGL)
 }
 
 
-FFResult FFGLTouchEngineFX::DeInitGL()
-{
-	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
-
-#ifdef _WIN32
-	InputGL.Release();
-	OutputGL.Release();
-#endif
-
 #ifdef __APPLE__
+void FFGLTouchEngineFX::ReleaseRenderResources()
+{
+	renderCleanupPending = false;
 	if (OutputTextureGL != 0) {
 		glDeleteTextures(1, &OutputTextureGL);
 		OutputTextureGL = 0;
@@ -448,6 +447,20 @@ FFResult FFGLTouchEngineFX::DeInitGL()
 		glDeleteFramebuffers(1, &InputRenderFBO);
 		InputRenderFBO = 0;
 	}
+}
+#endif
+
+FFResult FFGLTouchEngineFX::DeInitGL()
+{
+	std::lock_guard<std::recursive_mutex> lock(TEStateMutex);
+
+#ifdef _WIN32
+	InputGL.Release();
+	OutputGL.Release();
+#endif
+
+#ifdef __APPLE__
+	ReleaseRenderResources();
 #endif
 
 	// Back to the pool, which unloads the tox; InitGL takes one again.
@@ -598,28 +611,8 @@ void FFGLTouchEngineFX::ClearTouchInstance() {
 		MetalContext.reset();
 		InputInteropInitialized = false;
 		OutputInteropInitialized = false;
-		if (OutputTextureGL != 0) {
-			glDeleteTextures(1, &OutputTextureGL);
-			OutputTextureGL = 0;
-		}
-		OutputMetalTexture = nil;
-		if (OutputIOSurface != nullptr) {
-			CFRelease(OutputIOSurface);
-			OutputIOSurface = nullptr;
-		}
-		InputMetalTexture = nil;
-		if (InputIOSurface != nullptr) {
-			CFRelease(InputIOSurface);
-			InputIOSurface = nullptr;
-		}
-		if (InputIOSurfaceGL != 0) {
-			glDeleteTextures(1, &InputIOSurfaceGL);
-			InputIOSurfaceGL = 0;
-		}
-		if (InputRenderFBO != 0) {
-			glDeleteFramebuffers(1, &InputRenderFBO);
-			InputRenderFBO = 0;
-		}
+		// Arena may send parameter events on a thread without a GL context.
+		renderCleanupPending = true;
 #endif
 		ReleaseEngine();
 	}
